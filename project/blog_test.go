@@ -19,7 +19,7 @@ func seedData(db *gorm.DB) error {
 	// 创建用户数据
 	var count int64
 	if err := db.Model(&User{}).Count(&count).Error; err != nil {
-		return fmt.Errorf("统计用户数失败: %w", err)
+		return fmt.Errorf("删除失败: %w", err)
 	}
 	if count > 0 {
 		return nil // 已有数据，跳过初始化
@@ -132,6 +132,7 @@ func TestCommentBeforeDeleteHook(t *testing.T) {
 	if err := db.WithContext(ctx).Create(&evePost).Error; err != nil {
 		t.Fatalf("创建Eve的文章失败: %v", err)
 	}
+	fmt.Println(">>>>>>>>>>>>>>>>>>>>evePost:", evePost)
 	postID := evePost.ID
 	comment := Comment{
 		PostID:  postID,
@@ -141,16 +142,24 @@ func TestCommentBeforeDeleteHook(t *testing.T) {
 	if err := db.WithContext(ctx).Create(&comment).Error; err != nil {
 		t.Fatalf("新增评论失败: %v", err)
 	}
+	fmt.Println(">>>>>>>>>>>>>>>>>>>>comment:", comment)
 
-	var post Post
 	// 删除该评论
 	if err := db.WithContext(ctx).Delete(&comment).Error; err != nil {
 		t.Fatalf("删除评论失败: %v", err)
 	}
-	// 验证文章评论状态更新为“无评论”
-	db.First(&post, postID)
-	if post.CommentStatus != "无评论" {
-		t.Errorf("评论删除后状态错误，预期无评论，实际%s", post.CommentStatus)
+	fmt.Println(">>>>>>>>>>>>>>>>>>>>comment:", comment)
+
+	//重新查询Post（避免缓存），并增加错误处理
+	var postAfter Post
+	if err := db.First(&postAfter, postID).Error; err != nil {
+		t.Fatalf("查询文章删除评论后状态失败: %v", err)
+	}
+	fmt.Println(">>>>>>>>>>>>>>>>>>>>postAfter:", postAfter)
+
+	// 验证最终状态
+	if postAfter.CommentStatus != "无评论" {
+		t.Errorf("评论删除后状态错误，预期「无评论」，实际「%s」", postAfter.CommentStatus)
 	}
 
 	t.Logf("CommentBeforeDeleted钩子测试通过")

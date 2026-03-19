@@ -89,8 +89,22 @@ func (c *Comment) BeforeDelete(tx *gorm.DB) error {
 	}
 	if count-1 == 0 {
 		// 更新文章的评论状态为 "无评论"
-		if err := tx.WithContext(ctx).Table("posts").
-			Where("id=?", postId).
+		// 下方这样的写法导致的sql是
+		// UPDATE `posts` SET `comment_status`="无评论",`updated_at`="2026-03-19 08:04:29.135" WHERE id=6 AND `id` = 12
+		// 为什么会出现一个 id=12的条件？
+		//   GORM 在钩子的事务上下文（tx）中，会自动继承当前操作的主键条件，
+		//   在前一步删除评论时，它的id是12, 所以下面这里会拼接一个id=12的条件
+		// if err := tx.WithContext(ctx).Table("posts").
+		// 	Where("id=?", postId).
+		// 	Update("comment_status", "无评论").Error; err != nil {
+		// 	return fmt.Errorf("更新文章评论状态失败: %w", err)
+		// }
+		// 然后单纯使用 Model(&Post{})的话，它实际操作的表又是comment表，而不是posts表
+		// =======Session(&gorm.Session{NewDB: true})重置操作模型，清空上下文的Comment主键条件
+		if err := tx.WithContext(ctx).
+			Session(&gorm.Session{NewDB: true}). // 清空上下文默认条件（关键！）
+			Table("posts").                      // 强制指定posts表
+			Where("id = ?", postId).             // 仅指定post的ID
 			Update("comment_status", "无评论").Error; err != nil {
 			return fmt.Errorf("更新文章评论状态失败: %w", err)
 		}
